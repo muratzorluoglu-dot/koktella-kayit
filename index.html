@@ -63,6 +63,7 @@ input.i:focus{outline:none;border-color:var(--pink)}
 
 .list{display:flex;flex-direction:column;gap:10px}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.item.new{border-color:var(--pink);box-shadow:0 0 0 3px rgba(238,48,107,.25)}
 .item .hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .item .nm{font-weight:800;flex:1;min-width:0;overflow-wrap:anywhere}
 .item .meta{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -118,7 +119,7 @@ footer a{color:var(--muted)}
   <section class="stack">
     <h2 style="font-size:20px;margin-bottom:10px">Kayıtlar</h2>
     <div class="list" id="list"></div>
-    <div class="note" style="margin-top:10px">Kaydı <b>Paylaş</b> ile Claude'a, WhatsApp'a ya da Dosyalar'a gönderin; ya da <b>İndir</b> deyin. Sonra Koktella Network Defteri'nde <b>Ses dosyaları ekle</b> ile ekleyin ya da Claude Code'a "ses dosyalarını işle" deyin.</div>
+    <div class="note" style="margin-top:10px"><b>Deftere en hızlı ekleme (iPhone):</b> Paylaş → <b>Dosyalar'a Kaydet</b>. Sonra Network Defteri'nde <b>Ses dosyaları ekle</b> → <b>Göz At</b> → dosyayı seçin. Bilgisayarda <b>İndir</b> yeterli. Yazıya dökmek için dosyayı Claude Code'a da verebilirsiniz.</div>
   </section>
 
   <footer>Kayıtlar yalnızca bu cihazda tutulur; hiçbir yere gönderilmez. <span id="ver"></span></footer>
@@ -132,7 +133,7 @@ footer a{color:var(--muted)}
 <script>
 (() => {
 "use strict";
-const VER = "v1";
+const VER = "v2";
 const $ = s => document.querySelector(s);
 $("#ver").textContent = "· " + VER;
 const pad = n => String(n).padStart(2, "0");
@@ -240,9 +241,10 @@ async function stopRecording(){
   await putRec(cur);
   cur = null; paused = false;
   await wake(false); hideDim();
-  setState("Kayıt kaydedildi. Aşağıdan paylaşabilir ya da indirebilirsiniz.");
+  setState("Kayıt kaydedildi. Paylaş → Dosyalar'a Kaydet, sonra defterde Ses dosyaları ekle.");
   $("#time").textContent = "00:00";
-  ui(); renderList();
+  ui(); await renderList();
+  const first = $("#list .item"); if (first) { first.classList.add("new"); first.scrollIntoView({ behavior: "smooth", block: "center" }); }
 }
 $("#pauseBtn").onclick = () => {
   if (!mr) return;
