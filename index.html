@@ -75,6 +75,18 @@ input.i:focus{outline:none;border-color:var(--pink)}
 footer{font-size:12px;color:var(--muted);text-align:center}
 footer a{color:var(--muted)}
 
+.dict{display:flex;flex-direction:column;gap:10px}
+.dhd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.small-m{font-size:13px;color:var(--muted)}
+.toggle{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--muted);cursor:pointer}
+.toggle input{accent-color:var(--pink);width:18px;height:18px}
+.dtext{min-height:160px;resize:vertical;line-height:1.55;font-size:15px}
+.partial{font-size:14px;font-style:italic;color:var(--muted);min-height:20px}
+#dictBtn[aria-pressed="true"]{background:var(--pink);border-color:var(--pink);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.item details{font-size:13.5px}
+.item details div{white-space:pre-wrap;max-height:200px;overflow:auto;margin-top:6px;color:var(--ink)}
+
 /* kayıt sırasında karartma: ekran açık kalır ama göz yormaz, dokununca açılır */
 #dim{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#6b6270;font-family:var(--display);text-align:center;padding:24px}
 #dim .t{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;color:#8a7f8e}
@@ -112,6 +124,21 @@ footer a{color:var(--muted)}
     </div>
   </section>
 
+  <section class="panel dict" id="dictPanel">
+    <div class="dhd">
+      <div><h2 style="font-size:19px">Canlı dikte</h2><div class="small-m" id="dictSub">Konuşmalar yazıya dökülür; ses kaydı da yedek olarak alınır.</div></div>
+      <button class="btn" id="dictBtn" aria-pressed="false">Dikte kapalı</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="dictAuto" checked> Kayda başlayınca dikteyi de aç</label>
+    <textarea id="dictText" class="i dtext" placeholder="Dikte açıldığında konuşulanlar burada yazıya dökülür. İstediğiniz zaman düzeltebilirsiniz."></textarea>
+    <div class="partial" id="dictPartial" aria-live="polite"></div>
+    <div class="row">
+      <button class="btn" id="dictCopy">Metni kopyala</button>
+      <button class="btn" id="dictSave">Metni indir (.txt)</button>
+      <button class="btn ghost" id="dictClear">Temizle</button>
+    </div>
+  </section>
+
   <div class="note">
     <b>Kesintisiz kayıt için:</b> Kayıt sürerken bu sayfa açık kalsın. Ekran kendiliğinden kapanmaz; telefonun yan tuşuna basmayın ve başka uygulamaya geçmeyin. Kayıt her 5 saniyede bir telefona kaydedilir; bir şey olursa sayfayı yeniden açınca kurtarılır. Gelen arama kaydı keserse sayfaya döndüğünüzde kendiliğinden devam eder.
   </div>
@@ -122,7 +149,7 @@ footer a{color:var(--muted)}
     <div class="note" style="margin-top:10px"><b>Deftere en hızlı ekleme (iPhone):</b> Paylaş → <b>Dosyalar'a Kaydet</b>. Sonra Network Defteri'nde <b>Ses dosyaları ekle</b> → <b>Göz At</b> → dosyayı seçin. Bilgisayarda <b>İndir</b> yeterli. Yazıya dökmek için dosyayı Claude Code'a da verebilirsiniz.</div>
   </section>
 
-  <footer>Kayıtlar yalnızca bu cihazda tutulur; hiçbir yere gönderilmez. <span id="ver"></span></footer>
+  <footer>Ses kayıtları ve metinler yalnızca bu cihazda tutulur. Dikte açıkken konuşma, yazıya çevrilmesi için tarayıcının (Google ya da Apple) konuşma servisine gider. <span id="ver"></span></footer>
 </div>
 
 <div id="dim" hidden role="button" tabindex="0" aria-label="Ekranı aç">
@@ -133,7 +160,7 @@ footer a{color:var(--muted)}
 <script>
 (() => {
 "use strict";
-const VER = "v2";
+const VER = "v3";
 const $ = s => document.querySelector(s);
 $("#ver").textContent = "· " + VER;
 const pad = n => String(n).padStart(2, "0");
@@ -212,10 +239,11 @@ function stopTracks(){ try { stream?.getTracks().forEach(t => t.stop()); } catch
 
 $("#recBtn").onclick = async () => {
   if (wantRecording) return stopRecording();
+  if ($("#dictAuto").checked) startDictation();   // straight from the tap, before anything is awaited (iPhone needs this)
   const who = $("#who").value.trim();
   try { localStorage.setItem("kk-who", who); } catch {}
   const now = new Date();
-  cur = { id: Date.now().toString(36), who, created: now.toISOString(), name: `koktella-${slug(who) || "gorusme"}-${stamp(now)}`, mime: MIME || "audio/webm", ext: EXT, size: 0, duration: 0, parts: 1, done: false };
+  cur = { id: Date.now().toString(36), who, created: now.toISOString(), name: `koktella-${slug(who) || "gorusme"}-${stamp(now)}`, mime: MIME || "audio/webm", ext: EXT, size: 0, duration: 0, parts: 1, done: false, text: ta.value };
   part = 0; elapsed = 0; paused = false;
   try {
     await putRec(cur);
@@ -237,8 +265,10 @@ async function stopRecording(){
   clearInterval(ticker);
   await new Promise(res => { if (mr && mr.state !== "inactive") { mr.addEventListener("stop", () => setTimeout(res, 300), { once: true }); mr.stop(); } else res(); });
   stopTracks();
-  cur.duration = elapsed; cur.done = true; cur.parts = part;
+  stopDictation(); clearTimeout(saveT);
+  cur.duration = elapsed; cur.done = true; cur.parts = part; cur.text = ta.value;
   await putRec(cur);
+  ta.value = ""; try { localStorage.removeItem("kk-text"); } catch {}
   cur = null; paused = false;
   await wake(false); hideDim();
   setState("Kayıt kaydedildi. Paylaş → Dosyalar'a Kaydet, sonra defterde Ses dosyaları ekle.");
@@ -322,6 +352,77 @@ $("#dimBtn").onclick = () => { $("#dim").hidden = false; $("#dim").focus(); };
 $("#dim").onclick = hideDim;
 $("#dim").onkeydown = e => { if (e.key === "Enter" || e.key === " " || e.key === "Escape") hideDim(); };
 
+/* ---------- live dictation (speech to text), runs on its own or alongside the recording ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let sr = null, dictOn = false, srActive = false, lastFinal = 0, saveT = 0;
+const ta = $("#dictText");
+try { const d = localStorage.getItem("kk-text"); if (d) ta.value = d; } catch {}
+function dictMsg(t){ $("#dictSub").textContent = t; }
+function uiDict(){
+  const b = $("#dictBtn");
+  b.setAttribute("aria-pressed", String(dictOn));
+  b.textContent = dictOn ? "● Dikte açık (kapat)" : "Dikteyi aç";
+  if (!dictOn) $("#dictPartial").textContent = "";
+}
+function persistText(){
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    try { localStorage.setItem("kk-text", ta.value); } catch {}
+    if (cur) { cur.text = ta.value; try { await putRec(cur); } catch {} }
+  }, 600);
+}
+function appendText(t){
+  t = t.trim(); if (!t) return;
+  const now = Date.now();
+  const sep = !ta.value ? "" : (now - lastFinal > 2500 ? "\n" : " ");   // longer pause: new line (often a new speaker)
+  lastFinal = now;
+  t = t.charAt(0).toLocaleUpperCase("tr") + t.slice(1);
+  ta.value += sep + t;
+  ta.scrollTop = ta.scrollHeight;
+  persistText();
+}
+function runSR(){
+  if (!dictOn || srActive) return;
+  sr = new SR(); sr.lang = "tr-TR"; sr.continuous = true; sr.interimResults = true; sr.maxAlternatives = 1;
+  sr.onstart = () => { srActive = true; dictMsg(wantRecording ? "Dikte açık, ses kaydı da sürüyor." : "Dikte açık. Ses kaydı için büyük düğmeye basın."); };
+  sr.onresult = e => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) appendText(r[0].transcript); else interim += r[0].transcript;
+    }
+    $("#dictPartial").textContent = interim ? "… " + interim : "";
+  };
+  sr.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") { dictOn = false; dictMsg("Dikte izni verilmedi. Tarayıcı ayarlarından mikrofon ve konuşma tanıma iznini açın."); }
+    else if (e.error === "audio-capture") { dictOn = false; dictMsg(wantRecording ? "Bu cihazda dikte ve ses kaydı aynı anda çalışmıyor. Ses kaydı sürüyor; kaydı sonra Claude Code'a vererek yazıya döktürebilirsiniz." : "Mikrofon dikte için açılamadı."); }
+    else if (e.error === "network") dictMsg("Dikte için internet gerekiyor; bağlantı gelince devam edecek.");
+    uiDict();
+  };
+  sr.onend = () => {
+    srActive = false;
+    // the browser ends recognition after silences: restart while dictation is on
+    if (dictOn && document.visibilityState === "visible") setTimeout(runSR, 300);
+    uiDict();
+  };
+  try { sr.start(); } catch { srActive = false; }
+}
+function startDictation(){ if (!SR || dictOn) return; dictOn = true; uiDict(); runSR(); }
+function stopDictation(){ dictOn = false; try { sr?.stop(); } catch {} uiDict(); persistText(); }
+if (!SR) {
+  $("#dictBtn").disabled = true; $("#dictAuto").checked = false; $("#dictAuto").disabled = true;
+  dictMsg("Bu tarayıcıda canlı dikte yok (bilgisayarda Chrome ya da Edge, iPhone'da Safari gerekir). Ses kaydı çalışır; kaydı Claude Code'a vererek yazıya döktürebilirsiniz.");
+}
+try { if (localStorage.getItem("kk-dictauto") === "0") $("#dictAuto").checked = false; } catch {}
+$("#dictAuto").onchange = () => { try { localStorage.setItem("kk-dictauto", $("#dictAuto").checked ? "1" : "0"); } catch {} };
+$("#dictBtn").onclick = () => dictOn ? stopDictation() : startDictation();
+ta.addEventListener("input", persistText);
+$("#dictCopy").onclick = async e => { try { await navigator.clipboard.writeText(ta.value); e.target.textContent = "Kopyalandı"; } catch { ta.select(); e.target.textContent = "Seçildi, kopyalayın"; } setTimeout(() => e.target.textContent = "Metni kopyala", 1500); };
+const txtFile = (name, text) => new File([text], name + ".txt", { type: "text/plain" });
+$("#dictSave").onclick = () => { if (ta.value.trim()) download([txtFile(`koktella-${slug($("#who").value) || "dikte"}-${stamp(new Date())}`, ta.value)]); };
+$("#dictClear").onclick = () => { if (!ta.value) return; if ($("#dictClear").dataset.sure) { ta.value = ""; persistText(); delete $("#dictClear").dataset.sure; $("#dictClear").textContent = "Temizle"; } else { $("#dictClear").dataset.sure = "1"; $("#dictClear").textContent = "Emin misiniz? Tekrar dokunun"; setTimeout(() => { delete $("#dictClear").dataset.sure; $("#dictClear").textContent = "Temizle"; }, 3000); } };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && dictOn && !srActive) runSR(); });
+
 /* ---------- list, share, download ---------- */
 async function blobOf(rec){
   const ch = (await chunksOf(rec.id)).sort((a, b) => a.part - b.part || a.t - b.t);
@@ -339,17 +440,24 @@ async function renderList(){
     const d = new Date(r.created);
     el.innerHTML = `<div class="hd"><span class="nm"></span><span class="meta"></span></div>
       ${blobs.map((_, i) => `<audio controls preload="metadata" data-p="${i}"></audio>`).join("")}
+      ${r.text?.trim() ? `<details><summary>Dikte metni · ${r.text.trim().split(/\s+/).length} kelime</summary><div class="tx"></div></details>` : ""}
       <div class="row">
         <button class="btn pink" data-a="share">Paylaş</button>
-        <button class="btn" data-a="dl">İndir</button>
+        <button class="btn" data-a="dl">Sesi indir</button>
+        ${r.text?.trim() ? `<button class="btn" data-a="tdl">Metni indir</button><button class="btn" data-a="tcopy">Metni kopyala</button>` : ""}
         <button class="btn ghost" data-a="del">Sil</button>
       </div><div class="confirm" hidden></div>`;
+    if (r.text?.trim()) {
+      el.querySelector(".tx").textContent = r.text;
+      el.querySelector('[data-a="tdl"]').onclick = () => download([txtFile(r.name, r.text)]);
+      el.querySelector('[data-a="tcopy"]').onclick = async e => { try { await navigator.clipboard.writeText(r.text); e.target.textContent = "Kopyalandı"; } catch { e.target.textContent = "Kopyalanamadı"; } setTimeout(() => e.target.textContent = "Metni kopyala", 1500); };
+    }
     el.querySelector(".nm").textContent = (r.who || "Görüşme") + (r.recovered ? " (yarım kaldı, kurtarıldı)" : "");
     el.querySelector(".meta").textContent = `${d.toLocaleDateString("tr-TR", { day:"numeric", month:"long" })} ${pad(d.getHours())}:${pad(d.getMinutes())} · ${fmt(r.duration)} · ${fmtSize(r.size)}${blobs.length > 1 ? " · " + blobs.length + " bölüm" : ""}`;
     el.querySelectorAll("audio").forEach(a => { a.src = URL.createObjectURL(blobs[+a.dataset.p]); });
     const files = () => blobs.map((b, i) => new File([b], `${r.name}${blobs.length > 1 ? "-bolum" + (i + 1) : ""}.${r.ext}`, { type: r.mime.split(";")[0] }));
     el.querySelector('[data-a="share"]').onclick = async () => {
-      const fs = files();
+      const fs = [...files(), ...(r.text?.trim() ? [txtFile(r.name, r.text)] : [])];
       if (navigator.canShare?.({ files: fs })) { try { await navigator.share({ files: fs, title: r.name }); } catch {} }
       else download(fs);
     };
